@@ -1,0 +1,96 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, asset: kopru-macos-universal.zip }
+          - { os: windows-latest, asset: kopru-windows-x64.exe }
+          # The older Ubuntu keeps the binary usable on older distributions.
+          - { os: ubuntu-22.04, asset: kopru-linux-x64.tar.gz }
+          - { os: ubuntu-22.04-arm, asset: kopru-linux-arm64.tar.gz }
+    runs-on: ${{ matrix.os }}
+    env:
+      # No separate Visual C++ runtime needed.
+      RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --release --locked
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          ./scripts/bundle-macos.sh universal
+          codesign --verify --strict dist/*.app
+          ditto -c -k --keepParent dist/*.app ${{ matrix.asset }}
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked
+          copy target/release/kopru.exe ${{ matrix.asset }}
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked
+          tar -czf ${{ matrix.asset }} -C target/release kopru
+
+      # Runners are not behind the block: this shows that Discord accepts the split handshakes.
+      - name: Handshakes against Discord
+        continue-on-error: true
+        shell: bash
+        run: |
+          bin=target/release/kopru
+          [ "$RUNNER_OS" = macOS ] && bin=$(echo dist/*.app/Contents/MacOS/kopru)
+          "$bin" --check | cat
+      - name: Tray and proxy rule on Windows
+        if: runner.os == 'Windows'
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          $app = Start-Process target/release/kopru.exe -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "kopru ended with $($app.ExitCode)" }
+          $url = (Get-ItemProperty $key).AutoConfigURL
+          "rule: $url"
+          if ($url -notlike 'http://127.0.0.1:178*/proxy.pac') { throw 'rule missing' }
+          (Invoke-WebRequest $url -NoProxy).StatusCode
+          Stop-Process $app
+          Start-Process target/release/kopru.exe --reset -Wait
+          if ((Get-ItemProperty $key).AutoConfigURL) { throw 'rule left behind' }
+          'rule removed'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      # A draft, so that the files can be checked before anyone downloads them.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ]
+          cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * --draft --title "Köprü $GITHUB_REF_NAME" --generate-notes
