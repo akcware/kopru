@@ -67,10 +67,11 @@ cargo build --release          # Windows, Linux, macOS
 | | macOS | Linux | Windows |
 |---|---|---|---|
 | Derleme ve birim testleri | ✅ | ✅ | ✅ |
+| Bölünmüş bağlantıyı Discord kabul ediyor | ✅ | ✅ | ✅ |
 | Engelli bağlantıda proxy | ✅ | ✅ (konteyner) | denenmedi |
 | Discord (Electron) açma ve düzeltme | ✅ 0.0.429 | yalnızca taklit programla | denenmedi |
-| Discord Phoenix (Rust) | ✅ 2.0.102170 | kural desteği yok | kural yazıldı, denenmedi |
-| Tepsi menüsü | elle denenmedi | denenmedi | denenmedi |
+| Discord Phoenix (Rust) | ✅ 2.0.102170 | kural desteği yok | kural ekleniyor, istemciyle denenmedi |
+| Tepsi menüsü | elle denenmedi | denenmedi | uygulama açılıyor, menü denenmedi |
 
 Sesli sohbet (UDP) proxy'den geçmez, doğrudan gider; engelli bir bağlantıda henüz denenmedi.
 
